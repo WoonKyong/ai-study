@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "StudyProfile": {
+      "title": "Study Profile",
+      "description": "Per-user study preferences, last active unit, and free-study OCR workspace synced across PC, phone, and tablet.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning student.",
+          "maxLength": 128
+        },
+        "activeTab": {
+          "type": "string",
+          "description": "Last active main tab (textbook, olympus, or free-study).",
+          "pattern": "^(textbook|olympus|free-study)$"
+        },
+        "lastUnitId": {
+          "type": "string",
+          "description": "Optional ID of the last opened curriculum unit.",
+          "maxLength": 40
+        },
+        "model": {
+          "type": "string",
+          "description": "Selected Gemini model (gemini-2.5-flash or gemini-2.5-pro).",
+          "pattern": "^(gemini-2[.]5-flash|gemini-2[.]5-pro)$"
+        },
+        "tutorStyle": {
+          "type": "string",
+          "description": "Preferred AI tutor style (socratic or concept).",
+          "pattern": "^(socratic|concept)$"
+        },
+        "freePassage": {
+          "type": "string",
+          "description": "English passage currently loaded in the free-study OCR lab.",
+          "maxLength": 15000
+        },
+        "freeMode": {
+          "type": "string",
+          "description": "Study mode in free-study lab (problem-solving, syntax-analysis, or school-exam).",
+          "pattern": "^(problem-solving|syntax-analysis|school-exam)$"
+        },
+        "freeMessages": {
+          "type": "array",
+          "description": "Recent chat history in the free-study lab (max 40 messages)."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Client timestamp (epoch ms) of the last profile update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "activeTab",
+        "model",
+        "tutorStyle",
+        "freePassage",
+        "freeMode",
+        "freeMessages",
+        "updatedAt"
+      ]
+    },
+    "UnitProgressRecord": {
+      "title": "Unit Progress Record",
+      "description": "Per-user 4-step mastery progress, quiz pass status, and optional OCR custom passage for one curriculum unit.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning student.",
+          "maxLength": 128
+        },
+        "unitId": {
+          "type": "string",
+          "description": "Curriculum unit identifier (e.g. ybm1-l1, oly1-u01).",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "highestStep": {
+          "type": "integer",
+          "description": "Highest unlocked step in the unit (1 to 4)."
+        },
+        "quizPassed": {
+          "type": "boolean",
+          "description": "Whether the student passed the Step 3 mastery quiz."
+        },
+        "quizBestScore": {
+          "type": "integer",
+          "description": "Best score achieved on the unit mastery quiz (0 to 10)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the student marked the unit as mastered."
+        },
+        "customPassage": {
+          "type": "string",
+          "description": "Optional custom or OCR-extracted passage for Step 4.",
+          "maxLength": 15000
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Client timestamp (epoch ms) of the last progress update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "unitId",
+        "highestStep",
+        "quizPassed",
+        "quizBestScore",
+        "completed",
+        "updatedAt"
+      ]
+    },
+    "UnitChatRecord": {
+      "title": "Unit Chat Record",
+      "description": "Per-user AI tutor conversation history for a specific curriculum unit.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning student.",
+          "maxLength": 128
+        },
+        "unitId": {
+          "type": "string",
+          "description": "Curriculum unit identifier.",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "messages": {
+          "type": "array",
+          "description": "Recent AI tutor messages for this unit (max 30 messages)."
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Client timestamp (epoch ms) of the last chat update."
+        }
+      },
+      "required": ["ownerId", "unitId", "messages", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/studyProfiles/{userId}": {
+      "schema": "StudyProfile",
+      "description": "User-owned study preferences and free-study OCR lab state synced across devices."
+    },
+    "/unitProgress/{docId}": {
+      "schema": "UnitProgressRecord",
+      "description": "User-owned per-unit 4-step mastery progress and Step 4 custom passages."
+    },
+    "/unitChats/{docId}": {
+      "schema": "UnitChatRecord",
+      "description": "User-owned per-unit AI tutor chat history."
+    }
+  }
+}

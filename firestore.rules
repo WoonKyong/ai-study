@@ -1,0 +1,148 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection studyProfiles (ID: {userId} == Firebase Auth UID):
+//   fields: ownerId (string, required, immutable, <= 128), activeTab (string, required, enum),
+//           lastUnitId (string, optional, <= 40, ^[a-z0-9-]+$), model (string, required, enum),
+//           tutorStyle (string, required, enum), freePassage (string, required, <= 15000),
+//           freeMode (string, required, enum), freeMessages (list, required, <= 40),
+//           updatedAt (number, required, >= 0)
+// - Collection unitProgress (ID: {uid}__{unitId}):
+//   fields: ownerId (string, required, immutable, <= 128), unitId (string, required, immutable, <= 40, ^[a-z0-9-]+$),
+//           highestStep (int, required, 1..4), quizPassed (bool, required),
+//           quizBestScore (int, required, 0..10), completed (bool, required),
+//           customPassage (string, optional, <= 15000), updatedAt (number, required, >= 0)
+// - Collection unitChats (ID: {uid}__{unitId}):
+//   fields: ownerId (string, required, immutable, <= 128), unitId (string, required, immutable, <= 40, ^[a-z0-9-]+$),
+//           messages (list, required, <= 30), updatedAt (number, required, >= 0)
+//
+// Access Matrix:
+// - studyProfiles/{userId}: get/create/update/delete -> owner only (request.auth.uid == userId && ownerId == userId); list -> owner only (resource.data.ownerId == request.auth.uid)
+// - unitProgress/{docId}: get/list/create/update/delete -> owner only (ownerId == request.auth.uid; deterministic docId {uid}__{unitId} enforced on create)
+// - unitChats/{docId}: get/list/create/update/delete -> owner only (ownerId == request.auth.uid; deterministic docId {uid}__{unitId} enforced on create)
+// - All other paths: deny all
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOwnerId(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128;
+    }
+
+    function isValidUnitId(unitId) {
+      return unitId is string && unitId.size() >= 1 && unitId.size() <= 40 && unitId.matches("^[a-z0-9-]+$");
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStudyProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'activeTab', 'model', 'tutorStyle',
+          'freePassage', 'freeMode', 'freeMessages', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'activeTab', 'lastUnitId', 'model', 'tutorStyle',
+          'freePassage', 'freeMode', 'freeMessages', 'updatedAt'
+        ])
+        && isValidOwnerId(data.ownerId)
+        && data.activeTab in ['textbook', 'olympus', 'free-study']
+        && (!('lastUnitId' in data) || isValidUnitId(data.lastUnitId))
+        && data.model in ['gemini-2.5-flash', 'gemini-2.5-pro']
+        && data.tutorStyle in ['socratic', 'concept']
+        && data.freePassage is string && data.freePassage.size() <= 15000
+        && data.freeMode in ['problem-solving', 'syntax-analysis', 'school-exam']
+        && data.freeMessages is list && data.freeMessages.size() <= 40
+        && data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidUnitProgress(data) {
+      return data.keys().hasAll([
+          'ownerId', 'unitId', 'highestStep', 'quizPassed',
+          'quizBestScore', 'completed', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'unitId', 'highestStep', 'quizPassed',
+          'quizBestScore', 'completed', 'customPassage', 'updatedAt'
+        ])
+        && isValidOwnerId(data.ownerId)
+        && isValidUnitId(data.unitId)
+        && data.highestStep is int && data.highestStep >= 1 && data.highestStep <= 4
+        && data.quizPassed is bool
+        && data.quizBestScore is int && data.quizBestScore >= 0 && data.quizBestScore <= 10
+        && data.completed is bool
+        && isValidOptionalString(data, 'customPassage', 15000)
+        && data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidUnitChat(data) {
+      return data.keys().hasAll(['ownerId', 'unitId', 'messages', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'unitId', 'messages', 'updatedAt'])
+        && isValidOwnerId(data.ownerId)
+        && isValidUnitId(data.unitId)
+        && data.messages is list && data.messages.size() <= 30
+        && data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    match /studyProfiles/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidStudyProfile(request.resource.data);
+      allow update: if isOwner(userId)
+        && resource.data.ownerId == userId
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidStudyProfile(request.resource.data);
+      allow delete: if isOwner(userId) && resource.data.ownerId == userId;
+    }
+
+    match /unitProgress/{docId} {
+      allow get: if isAuthenticated()
+        && ((resource == null && docId.split('__').size() == 2 && docId.split('__')[0] == request.auth.uid)
+          || (resource != null && resource.data.ownerId == request.auth.uid));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == request.auth.uid + '__' + request.resource.data.unitId
+        && isValidUnitProgress(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'unitId'])
+        && isValidUnitProgress(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /unitChats/{docId} {
+      allow get: if isAuthenticated()
+        && ((resource == null && docId.split('__').size() == 2 && docId.split('__')[0] == request.auth.uid)
+          || (resource != null && resource.data.ownerId == request.auth.uid));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == request.auth.uid + '__' + request.resource.data.unitId
+        && isValidUnitChat(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'unitId'])
+        && isValidUnitChat(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
